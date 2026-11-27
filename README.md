@@ -1,5 +1,31 @@
 # Soft Vertical Equity Constrained Mass Appraisal
 
+Research code for *Fair Property Tax: Reducing Regressivity in Machine-Learning
+Valuation* (N. Acevedo Villena, H. Lu, M. Wagner, T. Sparer;
+[arXiv:2611.27009](https://arxiv.org/abs/2611.27009)).
+
+## About
+
+- **Problem.** Machine-learning property valuations can be *regressive*: lower-priced
+  homes get higher assessment-to-sale ratios than higher-priced homes.
+- **Method.** Two covariance-based training objectives for LightGBM (custom
+  gradients and Hessians): a *Direct* penalty on the squared covariance between
+  log valuation errors and log sale prices, and an observation-additive
+  *Surrogate* that yields a weighted squared-error loss.
+- **Results (from the preprint).** At a Surrogate setting selected by
+  cross-validation, the magnitude of price-related bias (PRB) fell about 49% on
+  held-out sales and 39% on 2025 sales versus the unpenalized fit; price-scale R²
+  was essentially unchanged and log-price RMSE rose 3.1% and 1.7%.
+- **Adoption.** The Cook County Assessor's Office merged the Direct penalty into
+  its open-source residential model as a selectable objective
+  ([`mse_cov`, PR #475](https://github.com/ccao-data/model-res-avm/pull/475)).
+- **Scope and limitations.** Results come from our implementation of the CCAO
+  workflow on Cook County data, which is not distributed here (scripts expect a
+  local `training_data.parquet`). Lower regressivity costs some log-price
+  accuracy; the penalty weight sets that trade-off.
+
+## Pipeline
+
 Minimal pipeline for:
 - robust rolling-origin CV on time-split sales data
 - mirrored test-set evaluation (single holdout)
@@ -14,7 +40,7 @@ pip install -r requirements.txt
 
 ## Quick start (recommended for first-time users)
 
-Run these from the `soft-vertical-equity-constrained-mass-appraissal/` directory.
+Run these from the repository root.
 
 Start with the **quick test** (4 core models, no CV). This is the easiest way to
 verify your environment + data path and see the metric tables on:
