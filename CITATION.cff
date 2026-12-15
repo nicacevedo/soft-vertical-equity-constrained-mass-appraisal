@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: If you use this reference implementation, please cite the paper.
+title: 'Fair Property Tax: Reducing Regressivity in Machine-Learning Valuation'
+authors:
+  - family-names: Acevedo Villena
+    given-names: Nicolás
+  - family-names: Lu
+    given-names: Haihao
+  - family-names: Wagner
+    given-names: Michael
+  - family-names: Sparer
+    given-names: Timothy
+identifiers:
+  - type: url
+    value: https://arxiv.org/abs/2611.27009
+repository-code: https://github.com/nicacevedo/soft-vertical-equity-constrained-mass-appraisal

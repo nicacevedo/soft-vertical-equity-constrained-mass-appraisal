@@ -1,163 +1,76 @@
-# Soft Vertical Equity Constrained Mass Appraisal
+# Fair Property Tax: Reducing Regressivity in Machine-Learning Valuation
 
-Research code for *Fair Property Tax: Reducing Regressivity in Machine-Learning
-Valuation* (N. Acevedo Villena, H. Lu, M. Wagner, T. Sparer;
-[arXiv:2611.27009](https://arxiv.org/abs/2611.27009)).
+Reference code for the Direct and Surrogate covariance objectives in [Acevedo Villena, Lu, Wagner and Sparer (2026)](https://arxiv.org/abs/2611.27009). Both objectives modify squared log-price error; they do not change the predictors or require sale prices at prediction time. The Surrogate can also be implemented as weighted regression. An optional affine rescaling provides a no-refit comparator.
 
-## About
+## For CCAO and R users
 
-- **Problem.** Machine-learning property valuations can be *regressive*: lower-priced
-  homes get higher assessment-to-sale ratios than higher-priced homes.
-- **Method.** Two covariance-based training objectives for LightGBM (custom
-  gradients and Hessians): a *Direct* penalty on the squared covariance between
-  log valuation errors and log sale prices, and an observation-additive
-  *Surrogate* that yields a weighted squared-error loss.
-- **Results (from the preprint).** At a Surrogate setting selected by
-  cross-validation, the magnitude of price-related bias (PRB) fell about 49% on
-  held-out sales and 39% on 2025 sales versus the unpenalized fit; price-scale R²
-  was essentially unchanged and log-price RMSE rose 3.1% and 1.7%.
-- **Adoption.** The Cook County Assessor's Office merged the Direct penalty into
-  its open-source residential model as a selectable objective
-  ([`mse_cov`, PR #475](https://github.com/ccao-data/model-res-avm/pull/475)).
-- **Scope and limitations.** Results come from our implementation of the CCAO
-  workflow on Cook County data, which is not distributed here (scripts expect a
-  local `training_data.parquet`). Lower regressivity costs some log-price
-  accuracy; the penalty weight sets that trade-off.
+Copy the relevant function from [`R/objectives.R`](R/objectives.R). The new objective is `make_objective_mse_cov_surrogate(rho, y_mean)`; its name, arguments and derivative scaling follow CCAO's `lightsnip` convention. See the [integration note](docs/ccao_integration.md) for the proposed dispatch changes. Only base R and LightGBM are required.
 
-## Pipeline
-
-Minimal pipeline for:
-- robust rolling-origin CV on time-split sales data
-- mirrored test-set evaluation (single holdout)
-- post-hoc analysis + plotting (validation avg + validation single-fold + test)
-- optional convex stacking optimization with IAAO fairness constraints
-
-## Installation
-
-```bash
-pip install -r requirements.txt
+```sh
+Rscript R/test_objectives.R
 ```
 
-## Quick start (recommended for first-time users)
+## Python quick start
 
-Run these from the repository root.
+From the repository root, using Python 3.11 or later:
 
-Start with the **quick test** (4 core models, no CV). This is the easiest way to
-verify your environment + data path and see the metric tables on:
-- held-out test split (~2023)
-- assessment split (2024)
-
-```bash
-python quick_test_models.py --rho 1.0 --out-dir ./output/quick_test
+```sh
+python -m pip install -r requirements.txt
+python examples/quick_start.py
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
 ```
 
-This writes:
-- `output/quick_test/quick_test_metrics_test.csv`
-- `output/quick_test/quick_test_metrics_assess.csv`
+The example generates its own data. It is a software demonstration, not evidence about assessment outcomes.
 
-## Full pipeline workflow (CV → optional stacking → plots)
+### Use your existing model
 
-Run the full rolling-origin CV + test evaluation:
+The fixed weights are `1 + rho * (y - y.mean())**2`, where `y` contains the fitting rows' natural-log sale prices. For example:
 
-```bash
-python run_temporal_cv.py
+```python
+import numpy as np
+import lightgbm as lgb
+from soft_constrained_models.objectives import make_surrogate_weights
+
+y = np.log(sale_price)  # positive verified dollar sale prices
+weights = make_surrogate_weights(y, rho=0.5, y_mean=y.mean())
+model = lgb.LGBMRegressor(objective="regression")
+model.fit(x, y, sample_weight=weights)
+valuation = np.exp(model.predict(new_data))
 ```
 
-Then (optional) optimize stacking weights from CV artifacts:
+This implements the same Surrogate data-fit loss, not necessarily the same fitted boosting path as the paper. The penalty is illustrative. Reuse your tuned model settings.
 
-```bash
-python optimize_stacking_weights.py \
-  --result-root ./output/robust_rolling_origin_cv \
-  --data-id <DATA_ID> \
-  --split-id <SPLIT_ID> \
-  --accuracy-metric "OOS R2" \
-  --objective-mode worst_fold
+For the two canonical custom objectives (Appendix D.2), the small wrapper takes dollar prices and handles log transformation, centering, and prediction restoration:
+
+```python
+from soft_constrained_models.model import train_lightgbm, predict_lightgbm
+
+model = train_lightgbm(x, sale_price, objective="mse_cov_surrogate",
+                       mse_cov_rho=0.5, num_iterations=100, num_threads=4)
+valuation = predict_lightgbm(model, new_data)
 ```
 
-Finally generate analysis tables + plots (includes stacking overlays if present):
+Use `objective="mse_cov"` for Direct and `objective="regression"` with `mse_cov_rho=0` for native LightGBM. The Python callbacks in `objectives.py` use the low-level `lgb.train` convention `(preds, dtrain)` and paper scaling. The R callbacks instead match `lightsnip` scaling. Do not mix the two conventions in a fixed-hyperparameter comparison.
 
-```bash
-python analyze_results.py \
-  --result-root ./output/robust_rolling_origin_cv \
-  --data-id <DATA_ID> \
-  --split-id <SPLIT_ID>
+### Validate on your own sales
+
+Set the data path, unique sale ID, explicit predictor and categorical-feature lists, model settings, and grid in [`params.yaml`](params.yaml). The CV runner compares both penalties and their shared zero-penalty baseline, irrespective of the illustrative single-fit objective/rho fields.
+
+```sh
+python run_temporal_cv.py --config params.yaml
 ```
 
-## What each script does
+The input must be a prepared CSV or parquet with positive verified prices and dates; no large datasets are downloaded. A thin CCAO adapter is in `examples/ccao.py`. Results are written to `output/`: predictions, fold metrics, CV summary, selections, held-out results, metadata and plots. The [methods note](docs/methods.md) explains interpretation and data requirements. Use larger validation blocks if VEI is undefined (this reference implements the paper's large-sample decile version only).
 
-### `quick_test_models.py` (start here)
+To analyze existing predictions instead of refitting, provide a DataFrame to `evaluate_stored_predictions()` in `validation.py` with `sale_id`, `fold`, `objective`, `rho`, `y_true`, `y_pred`. Both price columns must be in dollars. Each candidate needs the same sale rows as `mse_cov` at zero in that fold. Then call `summarize_cv()` and `select_path()` from `selection.py` separately for each method.
 
-Runs 4 core models (2 baselines + 2 fairness-regularized with `rho`) and writes
-two CSV tables with `R2`, `OOS R2`, PRD/PRB/VEI, etc.:
-- test split (most recent pre-2024 sales)
-- assessment split (2024)
+## Scope and limitations
 
-It mirrors the preprocessing and split logic used in the full pipeline so it’s
-a reliable “smoke test” before running CV.
+- The paper's tolerance bands and constrained/Nash rules use development CV only. A qualifying penalty is not guaranteed to generalize.
+- ΔNL and ratio profiles are evaluation diagnostics, not new terms in either objective. A flatter slope alone does not establish equity.
+- The optional change-point screen follows the published structure but uses explicitly documented raw-path conventions pending comparison with the original executed scripts.
+- `configs/paper.yaml` records the published grid and fold dates, but is deliberately disabled until the original data, split IDs and full tuned settings are verified. This is not a claim of numerical reproduction.
+- These objectives address sale-based price patterns, not statutory compliance, unsold-property accuracy or tax burdens directly.
 
-### `run_temporal_cv.py`
-
-1. Loads `training_data.parquet` and keeps only selected predictors + target/date.
-2. Optionally applies random sampling (`sample_frac`, `sample_seed`) for smaller experiments.
-3. Splits data by time into:
-   - assessment block (future period),
-   - out-of-time test block (most recent 10%),
-   - train/validate universe (remaining older sales).
-4. Builds model configs (Linear Regression, baseline LightGBM, and constrained variants).
-5. Runs robust rolling-origin CV on the train/validate universe:
-   - expanding training window,
-   - fixed-size validation block (`val_fraction=0.10`) immediately after training,
-   - block bootstrap over validation folds for uncertainty estimates.
-6. Stores fold-level metrics and artifacts to disk with deterministic IDs.
-7. Fits each model/config on train/validate and evaluates on the held-out test split, writing:
-   - `analysis/.../test_metrics.csv`
-   - `analysis/.../test_predictions.parquet` (per-row predictions; used for true stacking-on-test metrics)
-
-When `run_temporal_cv.py` finishes it prints the `data_id` and `split_id` you should reuse.
-
-### `optimize_stacking_weights.py`
-
-Reads CV fold-level metrics and solves a convex weight optimization:
-- decision variables: nonnegative weights \(w\) that sum to 1
-- objective: maximize worst-fold or mean-fold accuracy (e.g. `OOS R2`)
-- constraints: PRD/PRB/VEI inside IAAO ranges **on every fold**
-
-Writes under:
-`output/robust_rolling_origin_cv/analysis/data_id=.../split_id=.../stacking_pf_opt/`
-- `weights.csv`
-- `fold_ensemble_metrics.csv`
-- `optimization_summary.json`
-
-### `analyze_results.py`
-
-Loads CV artifacts and produces:
-- summary tables (`summary_by_config.*`, `pareto_front.*`, `shortlist.json`)
-- plots under `analysis/.../plots/`:
-  - `validation/`: cross-fold averages (one point per config)
-  - `validation_single_run/`: a single chosen fold (hardest fold by mean accuracy)
-  - `test/`: held-out test metrics (single run)
-
-If `stacking_pf_opt/weights.csv` exists *and* `test_predictions.parquet` exists, the test plots also include:
-- **stacking optimum (avg)**: computed from blended test predictions
-- **stacking optimum (worst block)**: worst quarterly block on test (robustness analogue)
-
-## Key settings to edit in `run_temporal_cv.py`
-
-- `sample_frac` and `sample_seed`: optional dataset down-sampling with reproducibility.
-- `split_protocol`: rolling-origin settings (`initial_train_months`, `val_fraction`, minimum rows).
-- `bootstrap_protocol`: bootstrap frequency and number of resamples.
-- `model_specs`: list of models and hyperparameter grids to evaluate.
-
-## Outputs
-
-By default, outputs are written under:
-
-- `output/robust_rolling_origin_cv/runs/` -> fold/config point metrics
-- `output/robust_rolling_origin_cv/bootstrap_metrics/` -> bootstrap metrics
-- `output/robust_rolling_origin_cv/predictions/` -> validation predictions
-- `output/robust_rolling_origin_cv/run_status/` -> started/completed/failed status per run
-- `output/robust_rolling_origin_cv/protocol/` -> saved fold and bootstrap definitions
-- `output/robust_rolling_origin_cv/analysis/` -> summaries, plots, test artifacts, and stacking outputs
-
-This allows you to resume experiments without recomputing finished runs.
-
+See [refactor status](docs/refactor_status.md) for verification and outstanding items. The earlier experimental implementation should be retained in the `legacy` branch before merging this replacement tree. License approval remains pending.

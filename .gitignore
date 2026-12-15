@@ -1,47 +1,6 @@
-# Python
 __pycache__/
-*.pyc
+.pytest_cache/
 .venv/
-.env
-
-# Jupyter
-.ipynb_checkpoints/
-
-# Logs / outputs
-*.log
-slurm-*.out
-*.out
-*.err
-runs/
-outputs/
-tmp/
-
-# OS/editor
-.DS_Store
-.vscode/
-EOF
-
-# Ignore build artifacts
-bin/
-obj/
-
-# Ignore editor-specific files
-.vscode/
-.idea/
-
-# Ignore log files
-*.log
-
-# Ignore temporary files
-*.tmp
-
-# Ignore .csv
-*.csv
-*.parquet
-*.json
-core.*
-
-# Ignore outputs
-2025_assessment_python/outputs
-2025_assessment_python/logs
-2025_assessment_python/img
+*.pyc
+/data/
+/output/
