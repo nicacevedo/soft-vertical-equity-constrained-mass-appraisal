@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import lightgbm as lgb
 import numpy as np
+from lightgbm.basic import _ConfigAliases
 from .objectives import make_objective_mse_cov, make_objective_mse_cov_surrogate, make_surrogate_weights
 
 
@@ -48,9 +49,14 @@ def train_lightgbm(x, y, objective='regression', mse_cov_rho=0.0,
     if int(num_iterations) != num_iterations or num_iterations <= 0:
         raise ValueError('num_iterations must be a positive integer')
     params.setdefault('num_threads', 1)
-    forbidden = {'weight', 'sample_weight', 'early_stopping_round', 'early_stopping_rounds', 'early_stop', 'num_boost_round', 'n_estimators', 'num_iteration', 'num_trees', 'num_round', 'num_rounds'}
-    if forbidden.intersection(params):
-        raise ValueError('Use fixed num_iterations; additional weights and early stopping are unsupported')
+    # Ask LightGBM for its own alias registry rather than maintaining a list.
+    forbidden = _ConfigAliases.get(
+        'num_iterations', 'early_stopping_round', 'objective', 'num_class',
+        'boost_from_average', 'boosting', 'linear_tree'
+    ) | {'weight', 'sample_weight', 'init_score', 'init_model', 'callbacks', 'fobj'}
+    conflicts = sorted(forbidden.intersection(params))
+    if conflicts:
+        raise ValueError(f'Unsupported fixed-fit parameters: {conflicts}')
     y_log = np.log(y) if log_sale_price else y
     y_mean = float(y_log.mean())
     offset = 0.0
@@ -65,14 +71,22 @@ def train_lightgbm(x, y, objective='regression', mse_cov_rho=0.0,
     elif objective == 'weighted_surrogate':
         weights = make_surrogate_weights(y_log, rho, y_mean)
     dtrain = lgb.Dataset(x, label=y_log, weight=weights, categorical_feature=categorical_feature)
-    booster = lgb.train({'verbosity': -1, **params, 'objective': obj}, dtrain, num_boost_round=int(num_iterations))
+    booster = lgb.train({'verbosity': -1, **params, 'objective': obj, 'boost_from_average': objective not in ('mse_cov', 'mse_cov_surrogate')}, dtrain, num_boost_round=int(num_iterations))
     return FittedModel(booster, objective, rho, log_sale_price, y_mean, offset)
 
 
 def predict_lightgbm(model, new_data, *, log_scale=False):
     pred = model.booster.predict(new_data, validate_features=True) + model.offset
+    if not np.isfinite(pred).all():
+        raise ValueError("Nonfinite model predictions")
     if model.log_sale_price:
-        return pred if log_scale else np.exp(pred)
+        if log_scale:
+            return pred
+        pred = np.exp(pred)
+    if not np.isfinite(pred).all() or (pred <= 0).any():
+        raise ValueError("Predicted prices must be positive and finite")
+    if model.log_sale_price:
+        return pred
     if log_scale:
         if (pred <= 0).any():
             raise ValueError('Nonpositive dollar predictions cannot be logged')

@@ -8,10 +8,7 @@ input:
   categorical_feature: []
   ccao_filters: false
 model:
-  objective: mse_cov_surrogate  # Single-fit identifier; CV compares both families.
   log_sale_price: true
-  parameter:
-    mse_cov_rho: 1.0  # Example single-fit setting; CV uses selection.rho_grid.
   hyperparameter:
     default:
       num_iterations: 500
@@ -23,9 +20,11 @@ model:
     force_col_wise: true
     num_threads: 4
 cv:
+  strict_dates: true
   split_prop: 0.9
   num_folds: 5
 selection:
+  vei_grouping: r7
   min_prb_reduction: 0.10
   constrained_prb_reduction: 0.25
   prediction_tolerance: 0.02

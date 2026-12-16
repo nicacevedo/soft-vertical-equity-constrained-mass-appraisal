@@ -15,7 +15,25 @@ def _slope(x, y):
     return float(np.dot(c, y - y.mean()) / denom) if denom > 0 else np.nan
 
 
-def evaluate_predictions(y_true, y_pred):
+def _vei_groups(proxy, grouping):
+    """Rank groups per IAAO 2026 Table E.3.1 and E.5 (R7)."""
+    n = len(proxy)
+    if grouping not in ('r7', 'equal_count'):
+        raise ValueError('VEI grouping must be r7 or equal_count')
+    if n < 20:
+        return []
+    k = 2 if n <= 50 else 4 if n <= 500 else 10
+    order = np.argsort(proxy, kind='stable')
+    if grouping == 'equal_count':
+        # Provisional historical reference convention; exact research parity pending.
+        return np.array_split(order, k)
+    # R7 floor of the one-based upper rank; integer arithmetic avoids rounding.
+    boundaries = [1 + j * (n - 1) // k for j in range(1, k)]
+    return np.split(order, boundaries)
+
+
+def evaluate_predictions(y_true, y_pred, *, vei_grouping='r7'):
+    """Price metrics, including the VEI point estimate (not a compliance test)."""
     p, v = _prices(y_true, y_pred)
     r = v / p
     y = np.log(p)
@@ -28,11 +46,9 @@ def evaluate_predictions(y_true, y_pred):
     q = (np.arange(len(p)) + 0.5) / len(p)
     gini = 2 * np.dot(p[order], q) / p.sum() - 1
     concentration = 2 * np.dot(v[order], q) / v.sum() - 1
-    # The paper specifies deciles for large samples. Abstain for smaller samples
-    # rather than invent an exposure-draft grouping convention.
+    groups = _vei_groups(proxy, vei_grouping)
     vei = np.nan
-    if len(p) >= 501:
-        groups = np.array_split(np.argsort(proxy, kind='stable'), 10)
+    if groups and min(map(len, groups)) >= 10:
         vei = 100 * (np.median(r[groups[-1]]) - np.median(r[groups[0]])) / m
     ss = np.sum((p - p.mean())**2)
     return dict(r_squared=1 - np.sum((v - p)**2) / ss if ss > 0 else np.nan,

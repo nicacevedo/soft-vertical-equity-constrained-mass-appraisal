@@ -1,5 +1,5 @@
 # Partial paper protocol: original tuned settings, split IDs and exact diagnostic code are not available.
-# Do not enable research_inputs_verified until those have been checked.
+# Disabled until the original executed diagnostic and change-point code is recovered.
 input:
   path: data/cook_development.parquet
   target: meta_sale_price
@@ -11,10 +11,7 @@ input:
   test_path: data/cook_heldout.parquet
   forward_path: data/cook_2025.parquet
 model:
-  objective: mse_cov_surrogate
   log_sale_price: true
-  parameter:
-    mse_cov_rho: 1.0
   hyperparameter:
     default:
       num_iterations: 994
@@ -25,6 +22,7 @@ model:
     force_col_wise: true
     num_threads: 4
 cv:
+  strict_dates: false
   split_prop: 0.9
   num_folds: 7
   window_ends:
@@ -36,6 +34,7 @@ cv:
   - '2023-07-01'
   - '2023-11-09'
 selection:
+  vei_grouping: equal_count
   min_prb_reduction: 0.1
   constrained_prb_reduction: 0.25
   prediction_tolerance: 0.02
@@ -125,10 +124,9 @@ selection:
   - 75.43120063354615
   - 86.8511373751353
   - 100.0
-  change_points: true
+  change_points: false
   full_test_path: true
   affine: false
   bootstrap_replicates: 0
 output: output/paper
 paper_protocol: true
-research_inputs_verified: false

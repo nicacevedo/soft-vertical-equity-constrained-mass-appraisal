@@ -31,3 +31,7 @@ CCAO's current Direct uses baseline grad/hess `2*r` and `2`; the paper's Python 
 Surrogate adds only vector arithmetic to the existing custom callback. A native weighted fit can avoid the callback entirely. Neither version adds predictors or prediction-time requirements. Runtime and memory should be measured on the same dataset, parameters, threads and number of trees; the cost of additional validation fits is separate.
 
 ΔNL, ratio plots, tolerance bands and selection run on stored development predictions; they do not belong in `lightsnip`. We can evaluate the new objective independently using the shared metrics and selection workflow. Use a commit-pinned link to the function once the reference branch is published.
+
+## Reference configuration versus CCAO
+
+The practical Python YAML is not a drop-in `model-res-avm` configuration. It uses `input.predictors` and `model.engine_params` for prepared-data comparisons; CCAO maintains its own `model.predictor.all` and engine settings. The standalone R callback does not require the Python configuration or diagnostics. The current integration is proposed, not a verified `lightsnip` pull request.

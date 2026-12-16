@@ -4,3 +4,9 @@ __pycache__/
 *.pyc
 /data/
 /output/
+.env
+.env.*
+.DS_Store
+.Rhistory
+.RData
+.Rproj.user/

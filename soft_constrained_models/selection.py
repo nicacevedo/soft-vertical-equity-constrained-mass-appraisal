@@ -57,8 +57,11 @@ def prb_reduction(row, base):
 
 
 def find_tolerance_band(cv_results, tolerances=Tolerances()):
-    table = _table(cv_results); base = table.loc[0]
-    points = []; binding = []; first_failure = None
+    table = _table(cv_results)
+    base = table.loc[0]
+    points = []
+    binding = []
+    first_failure = None
     for rho, row in table.iloc[1:].iterrows():
         costs = cost_losses(row,base,tolerances)
         failed = [k for k,v in costs.items() if not np.isfinite(v) or v>1+1e-12]
@@ -77,23 +80,36 @@ def find_tolerance_band(cv_results, tolerances=Tolerances()):
 
 
 def select_constrained(cv_results, tolerance_band, min_prb_reduction=.25):
-    table = _table(cv_results); base = table.loc[0]
+    table = _table(cv_results)
+    base = table.loc[0]
     return next((rho for rho in tolerance_band['points'] if prb_reduction(table.loc[rho],base)>=min_prb_reduction), None)
 
 
-def select_nash(cv_results, tolerance_band, tolerances=Tolerances()):
-    table = _table(cv_results); base = table.loc[0]
+def _nash_details(table, band, tolerances):
+    base = table.loc[0]
+    if not band['points']:
+        return None, None, 'No tolerance band'
+    if any(not np.isfinite(base[k]) or base[k] == v for k, v in NEUTRAL.items()):
+        return None, None, 'Undefined baseline regressivity distance'
     scores = {}
-    for rho in tolerance_band['points']:
-        row = table.loc[rho]; costs = cost_losses(row,base,tolerances)
-        # A zero baseline neutral-distance makes the published fraction undefined.
-        if any(not np.isfinite(base[k]) or base[k]==v for k,v in NEUTRAL.items()):
-            continue
-        reg = np.mean([abs(row[k]-v)/abs(base[k]-v) for k,v in NEUTRAL.items()])
-        losses = np.array([np.mean([costs[k] for k in PREDICTION]),costs['cod'],reg,costs['delta_nl']])
-        if np.isfinite(losses).all() and (losses<1).all():
-            scores[rho] = float(np.log1p(-losses).sum())
-    return max(scores, key=scores.get) if scores else None
+    for rho in band['points']:
+        row = table.loc[rho]
+        costs = cost_losses(row, base, tolerances)
+        reg = np.mean([abs(row[k] - v) / abs(base[k] - v) for k, v in NEUTRAL.items()])
+        losses = dict(prediction=float(np.mean([costs[k] for k in PREDICTION])),
+                      dispersion=float(costs['cod']), regressivity=float(reg),
+                      nonlinear=float(costs['delta_nl']))
+        values = np.array(list(losses.values()))
+        if np.isfinite(values).all() and (values < 1).all():
+            scores[rho] = dict(losses=losses, score=float(np.log1p(-values).sum()))
+    if not scores:
+        return None, None, 'No candidate has four finite family losses below one'
+    choice = max(scores, key=lambda rho: scores[rho]['score'])
+    return choice, scores[choice], None
+
+
+def select_nash(cv_results, tolerance_band, tolerances=Tolerances()):
+    return _nash_details(_table(cv_results), tolerance_band, tolerances)[0]
 
 
 def summarize_cv(fold_metrics):
@@ -104,10 +120,19 @@ def summarize_cv(fold_metrics):
     folds = set(fold_metrics.fold)
     if any(set(g.fold) != folds for _, g in fold_metrics.groupby(keys)):
         raise ValueError('Each candidate must have the same validation folds')
-    columns=[c for c in fold_metrics.select_dtypes('number') if c not in ('fold','rho','n','b','runtime_seconds')]
+    columns=[c for c in fold_metrics.select_dtypes('number') if c not in ('fold','rho','n','b','runtime_seconds','realized_iterations')]
     return fold_metrics.groupby(keys, as_index=False)[columns].agg(lambda s: s.mean(skipna=False))
 
 
 def select_path(path, tolerances=Tolerances()):
-    band=find_tolerance_band(path,tolerances)
-    return dict(**band, constrained=select_constrained(path,band,tolerances.constrained_prb_reduction), nash=select_nash(path,band,tolerances))
+    band = find_tolerance_band(path, tolerances)
+    table = _table(path)
+    constrained = select_constrained(path, band, tolerances.constrained_prb_reduction)
+    nash, details, reason = _nash_details(table, band, tolerances)
+    return dict(
+        **band, constrained=constrained, nash=nash, nash_details=details,
+        nash_reason=reason,
+        constrained_reason=None if constrained is not None else
+        'No band point meets the required PRB reduction',
+        zero_baseline_delta_nl=bool(table.loc[0, 'delta_nl'] == 0),
+    )

@@ -36,35 +36,35 @@ def _training_labels(dtrain):
 def make_objective_mse_cov(rho, y_mean):
     """Direct: exact gradient, diagonal proxy for the coupled Hessian."""
     _check(rho, y_mean)
-    dataset = None
-
     def objective(preds, dtrain):
-        nonlocal dataset, y_true, y_centered, hess
-        if dtrain is not dataset:
-            y_true = _training_labels(dtrain)
-            y_centered = y_true - y_mean
-            hess = 1.0 + 0.5 * rho * y_centered**2 / len(y_true)
-            dataset = dtrain
-        r = preds - y_true
+        y_true = _training_labels(dtrain)
+        r = np.asarray(preds, dtype=float) - y_true
+        if rho == 0:
+            return r, np.ones_like(y_true)
+        y_centered = y_true - y_mean
         cov_val = np.mean(r * y_centered)
-        return r + 0.5 * rho * cov_val * y_centered, hess
+        hess = 1.0 + 0.5 * rho * y_centered**2 / len(y_true)
+        grad = r + 0.5 * rho * cov_val * y_centered
+        if not np.isfinite(grad).all() or not np.isfinite(hess).all():
+            raise ValueError("Nonfinite Direct derivatives")
+        return grad, hess
 
-    y_true = y_centered = hess = None
     return objective
 
 
 def make_objective_mse_cov_surrogate(rho, y_mean):
     """Surrogate: exact derivatives of weighted squared log-price error."""
     _check(rho, y_mean)
-    dataset = None
 
     def objective(preds, dtrain):
-        nonlocal dataset, y_true, w
-        if dtrain is not dataset:
-            y_true = _training_labels(dtrain)
-            w = make_surrogate_weights(y_true, rho, y_mean)
-            dataset = dtrain
-        return w * (preds - y_true), w
+        y_true = _training_labels(dtrain)
+        r = np.asarray(preds, dtype=float) - y_true
+        if rho == 0:
+            return r, np.ones_like(y_true)
+        w = make_surrogate_weights(y_true, rho, y_mean)
+        grad = w * r
+        if not np.isfinite(grad).all():
+            raise ValueError("Nonfinite Surrogate gradient")
+        return grad, w
 
-    y_true = w = None
     return objective

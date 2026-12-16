@@ -53,8 +53,6 @@ def test_stable_change_point_region():
         mape=np.r_[20,20+20*harm],rmse_log=np.r_[.3,.3+harm],delta_nl=.1))
     folds=pd.concat([table.assign(objective='mse_cov',fold=i) for i in range(7)])
     result=find_change_point_region(folds,'mse_cov')
-    assert result['region'] is not None and result['region'][0]<result['region'][1]
-    flat=folds.copy()
-    for c in ['prb','prd','mki','vei','beta_log','r_squared','mae','mape','rmse_log','delta_nl']:
-        flat[c]=flat[c].iloc[0]
-    assert find_change_point_region(flat,'mse_cov')['region'] is None
+    # Fail closed until the executed detector is recovered; do not certify a reconstruction.
+    assert result['region'] is None
+    assert 'not recovered' in result['reason']

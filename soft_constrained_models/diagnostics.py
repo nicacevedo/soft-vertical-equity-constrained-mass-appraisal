@@ -11,6 +11,8 @@ class DeltaNL:
 
     Spline conventions not specified in the paper: sklearn quantile knots,
     constant extrapolation, intercept in both regressions, shuffled seed 2026.
+    Eq. 32 is nonnegative in the population. Eq. 33 truncates negative
+    held-out MSE differences because the spline may generalize worse.
     The original executed code is needed to confirm exact numerical parity.
     """
     def __init__(self, y_true, seed=2026):
