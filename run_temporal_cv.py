@@ -15,7 +15,7 @@ from soft_constrained_models.validation import (
     show_selections,
 )
 from soft_constrained_models.selection import Tolerances
-from soft_constrained_models.change_points import find_change_point_region
+from soft_constrained_models.diagnostics import DELTA_NL_PROTOCOL
 from soft_constrained_models.diagnostics import compute_ratio_profile, plot_ratio_profiles
 
 
@@ -29,8 +29,10 @@ def run_config(config):
     model=cfg['model']
     cv=cfg['cv']
     selection=cfg['selection']
+    if selection.get('change_points'):
+        raise ValueError('Descriptive screening is research-only; see docs/reproduction.md')
     if cfg.get('paper_protocol'):
-        raise ValueError('Paper reproduction is disabled until the original diagnostic and change-point code is recovered. See docs/reproduction.md.')
+        raise ValueError('Paper reproduction is disabled until original data, splits and final research conventions are verified. See docs/reproduction.md.')
     manifest = read_data(cv['split_manifest']) if cv.get('split_manifest') else None
     strict_dates = cv.get('strict_dates', True)
     if not strict_dates and manifest is None:
@@ -52,7 +54,15 @@ def run_config(config):
     grid=selection['rho_grid']
     rho=np.geomspace(grid['min'],grid['max'],grid['num']) if isinstance(grid,dict) else grid
     tolerances=Tolerances(**{k:v for k,v in selection.items() if k in Tolerances.__dataclass_fields__})
-    result=run_temporal_cv(data,target=inp['target'],date=inp['date'],id_col=inp['sale_id'],predictors=inp['predictors'],categorical_feature=inp.get('categorical_feature',[]),rho_grid=rho,params=params,num_folds=cv['num_folds'],split_prop=cv['split_prop'],window_ends=cv.get('window_ends'),tolerances=tolerances,affine=selection.get('affine',False),test_data=test,full_test_path=selection.get('full_test_path',False),forward_data=forward,strict_dates=strict_dates,split_manifest=manifest,vei_grouping=vei_grouping)
+    result = run_temporal_cv(
+        data, target=inp['target'], date=inp['date'], id_col=inp['sale_id'],
+        predictors=inp['predictors'], categorical_feature=inp.get('categorical_feature', []),
+        rho_grid=rho, params=params, num_folds=cv['num_folds'], split_prop=cv['split_prop'],
+        window_ends=cv.get('window_ends'), tolerances=tolerances,
+        affine=selection.get('affine', False), test_data=test,
+        full_test_path=selection.get('full_test_path', False), forward_data=forward,
+        strict_dates=strict_dates, split_manifest=manifest, vei_grouping=vei_grouping,
+    )
     out=Path(cfg.get('output','output'))
     out.mkdir(parents=True,exist_ok=True)
     figures=out/'figures'
@@ -99,8 +109,17 @@ def run_config(config):
     except (OSError, subprocess.CalledProcessError):
         commit = None
     stability=leave_one_fold_out(result['cv_metrics'],tolerances)
-    changes={obj:find_change_point_region(result['cv_metrics'],obj) for obj in ('mse_cov','mse_cov_surrogate')} if selection.get('change_points') else {}
-    (out/'run_metadata.json').write_text(json.dumps(dict(config=cfg,data_sha256=fingerprints,git_commit=commit,vei_grouping=vei_grouping,strict_dates=strict_dates,affine_stability="conditional on fixed calibrated grid",python=platform.python_version(),lightgbm=lightgbm.__version__,numpy=np.__version__,pandas=pd.__version__,sklearn=sklearn.__version__,rho_grid=list(rho),selections=result['selections'],leave_one_fold_out=stability,change_points=changes),indent=2,default=str))
+
+    metadata = dict(
+        config=cfg, data_sha256=fingerprints, git_commit=commit,
+        vei_grouping=vei_grouping, strict_dates=strict_dates,
+        affine_stability="conditional on fixed calibrated grid",
+        python=platform.python_version(), lightgbm=lightgbm.__version__,
+        numpy=np.__version__, pandas=pd.__version__, sklearn=sklearn.__version__,
+        rho_grid=list(rho), selections=result['selections'], leave_one_fold_out=stability,
+        delta_nl_protocol=DELTA_NL_PROTOCOL,
+    )
+    (out / 'run_metadata.json').write_text(json.dumps(metadata, indent=2, default=str))
     if selection.get('bootstrap_replicates',0):
         paired_sale_bootstrap(result['cv_predictions'],replicates=selection['bootstrap_replicates'],tolerances=tolerances,vei_grouping=vei_grouping).to_csv(out/'bootstrap.csv',index=False)
     for sample in ('test', 'forward'):

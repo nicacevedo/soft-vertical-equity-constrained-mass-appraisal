@@ -32,7 +32,6 @@ selection:
   delta_nl_tolerance: 0.10
   median_ratio_tolerance: 0.01
   rho_grid: {min: 0.01, max: 10.0, num: 25}
-  change_points: false
   affine: false
   bootstrap_replicates: 0
 output: output

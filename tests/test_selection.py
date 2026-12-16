@@ -1,7 +1,6 @@
 import numpy as np
 import pandas as pd
 from soft_constrained_models.selection import find_tolerance_band,select_constrained,select_nash
-from soft_constrained_models.change_points import find_change_point_region
 from soft_constrained_models.validation import chronological_split,temporal_folds,run_temporal_cv,evaluate_stored_predictions
 from examples.quick_start import make_data
 
@@ -24,11 +23,6 @@ def test_band():
     p['prb']=0; assert find_tolerance_band(p)['points']==[]
 
 
-def test_change_points_abstain():
-    t=pd.concat([path().assign(fold=i,objective='mse_cov') for i in range(7)])
-    assert find_change_point_region(t,'mse_cov')['region'] is None
-
-
 def test_split_and_validation():
     d=make_data(14000); dev,test=chronological_split(d,'sale_date','sale_id')
     assert set(dev.sale_id).isdisjoint(test.sale_id)
@@ -39,20 +33,3 @@ def test_split_and_validation():
     a=r['cv_metrics'].sort_values(['objective','rho','fold']).delta_nl.to_numpy(); b=m.sort_values(['objective','rho','fold']).delta_nl.to_numpy()
     np.testing.assert_allclose(a,b)
     assert set(r['test_predictions'].sale_id).isdisjoint(r['cv_predictions'].sale_id)
-
-
-def test_stable_change_point_region():
-    # Synthetic path with a flat origin, improvement, then predictive harm.
-    x=np.arange(30); rho=np.r_[0.,np.geomspace(.01,10,30)]
-    equity=1-.025*np.maximum(x-6,0)
-    harm=.006*np.maximum(x-18,0)
-    table=pd.DataFrame(dict(rho=rho, prb=np.r_[-.1,-.1*equity],
-        prd=np.r_[1.1,1+.1*equity],mki=np.r_[.9,1-.1*equity],
-        vei=np.r_[-20,-20*equity],beta_log=np.r_[-.15,-.15*equity],
-        r_squared=np.r_[.9,.9-harm],mae=np.r_[100,100+100*harm],
-        mape=np.r_[20,20+20*harm],rmse_log=np.r_[.3,.3+harm],delta_nl=.1))
-    folds=pd.concat([table.assign(objective='mse_cov',fold=i) for i in range(7)])
-    result=find_change_point_region(folds,'mse_cov')
-    # Fail closed until the executed detector is recovered; do not certify a reconstruction.
-    assert result['region'] is None
-    assert 'not recovered' in result['reason']

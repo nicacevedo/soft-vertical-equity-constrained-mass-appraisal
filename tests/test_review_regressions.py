@@ -165,3 +165,11 @@ def test_selection_reporting(capsys):
     assert 'First cost violation after band entry' in output
     assert 'positive cost from zero baseline' in output
     assert 'CV |PRB| reduction' in output
+
+
+def test_ccao_filters_nullable_flags():
+    from examples.ccao import prepare_ccao
+    data = pd.DataFrame(dict(meta_sale_price=[100]*4, meta_sale_date=['2020-01-01']*4,
+        ind_pin_is_multicard=pd.array([False, True, pd.NA, False], dtype='boolean'),
+        sv_is_outlier=pd.array([False, False, False, pd.NA], dtype='boolean')))
+    assert prepare_ccao(data).index.tolist() == [0]

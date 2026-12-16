@@ -2,12 +2,14 @@
 
 The objectives and principal tolerance-band and selection rules follow the paper. The reference is not a numerical replication of its tables or of the production CCAO pipeline.
 
-`configs/paper.yaml` records the published positive penalty grid, cumulative window dates and known model settings. The CLI refuses to run this configuration until the original research implementation is recovered and verified. The practical workflow remains available with `params.yaml`.
+`configs/paper.yaml` records the published positive penalty grid, cumulative window dates and known model settings. The CLI refuses to run this configuration until the original data, split membership and final manuscript conventions are verified. The practical workflow remains available with `params.yaml`.
 
-## Required original research artifacts
+## Research source and remaining checks
 
-- Executed ΔNL function and its diagnostic split construction, spline basis, intercept, extrapolation, solver, variance convention and package versions (Appendix A.3).
-- Executed change-point detector, including raw-path event rules, BIC and leave-one-fold-out conventions (Appendix E.5), and its original synthetic tests. The unverified approximation in the initial PR has been disabled because it could report a change point in a monotone path.
+The [September submission tag](https://github.com/nicacevedo/soft-vertical-equity-constrained-mass-appraisal/tree/submission-candidate-20260910) contains the original [DeltaNL estimator](https://github.com/nicacevedo/soft-vertical-equity-constrained-mass-appraisal/blob/submission-candidate-20260910/utils/delta_nl.py), [screening module](https://github.com/nicacevedo/soft-vertical-equity-constrained-mass-appraisal/blob/submission-candidate-20260910/utils/rho_screening_v2.py) and [transition analysis](https://github.com/nicacevedo/soft-vertical-equity-constrained-mass-appraisal/blob/submission-candidate-20260910/utils/transition_regions.py). The reference now implements the identifier-based DeltaNL fold rule and the original regression solver. Verify against the tagged function with `python scripts/check_delta_nl_parity.py`. Confirm which screening script and stored paths produced the November tables, including any local unpushed changes.
+
+- Verify original observation IDs, log-scale predictions, package versions and stored DeltaNL results (Appendix A.3).
+- Identify the final descriptive screening script and verify its event rules, BIC, leave-one-fold-out results and original tests (Appendix E.5). Screening is not part of practical selection.
 - Exact eligible data extract, predictor list, preprocessing, tuned hyperparameters, training order, seeds and original development/held-out/forward membership and fold IDs. Original row-level predictions and path tables, if redistributable, allow independent checks without retraining.
 
 A fold manifest is a CSV or Parquet with `fold` (1 through K), `sale_id`, and `role` (`train` or `validation`), with unique sale IDs within each fold. Set `cv.split_manifest` to its path. Use `cv.strict_dates: false` only for the historical count-based protocol, with explicit original development and test extracts. The manifest fixes membership, not necessarily the historical within-day row order. Use the original row order and full configuration for a numerical reproduction. The practical default moves all sales on the boundary day to validation.

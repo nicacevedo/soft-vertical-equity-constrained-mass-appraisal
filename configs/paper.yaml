@@ -1,5 +1,5 @@
-# Partial paper protocol: original tuned settings, split IDs and exact diagnostic code are not available.
-# Disabled until the original executed diagnostic and change-point code is recovered.
+# Partial paper protocol: historical settings and membership still need verification.
+# Research template; see docs/reproduction.md before running.
 input:
   path: data/cook_development.parquet
   target: meta_sale_price
@@ -124,7 +124,6 @@ selection:
   - 75.43120063354615
   - 86.8511373751353
   - 100.0
-  change_points: false
   full_test_path: true
   affine: false
   bootstrap_replicates: 0

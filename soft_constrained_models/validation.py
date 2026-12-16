@@ -234,11 +234,14 @@ def evaluate_stored_predictions(predictions, *, vei_grouping="r7"):
             candidate = block[block.objective == obj]
             if not candidate.empty and not (candidate.rho == 0).any():
                 raise ValueError(f'Missing {obj} zero-penalty baseline')
-        delta=DeltaNL(origin.y_true)
+        diagnostic_ids = origin.get("diagnostic_id", origin.sale_id)
+        delta = DeltaNL(origin.y_true, diagnostic_ids)
         for (obj,rho),g in block.groupby(['objective','rho']):
             g=g.sort_values('sale_id')
             if not np.array_equal(g.sale_id,origin.sale_id) or not np.array_equal(g.y_true,origin.y_true):
                 raise ValueError('Candidate evaluation rows differ from baseline')
+            if "diagnostic_id" in g and not np.array_equal(g.diagnostic_id, diagnostic_ids):
+                raise ValueError("Candidate diagnostic IDs differ from baseline")
             if obj in ("mse_cov_surrogate", "affine") and rho == 0 and not np.array_equal(g.y_pred, origin.y_pred):
                 raise ValueError("Custom zero-penalty predictions must share the same baseline")
             m=evaluate_predictions(g.y_true,g.y_pred,vei_grouping=vei_grouping)
@@ -299,7 +302,7 @@ def run_temporal_cv(
                                validation_end=str(valid[date].max()),
                                train_id_hash=id_hash(train), validation_id_hash=id_hash(valid)))
         valid=valid.sort_values(id_col)
-        delta=DeltaNL(valid[target])
+        delta=DeltaNL(valid[target], valid[id_col])
         base=None
         for objective,rho in [('regression',0),('mse_cov',0),('mse_cov_surrogate',0)]+[(obj,rho) for obj in METHODS for rho in grid]:
             if objective=='mse_cov_surrogate' and rho==0:
@@ -326,7 +329,7 @@ def run_temporal_cv(
             affine = False
     if affine:
         # rho column denotes fractional progress toward the calibrated root for affine only.
-        affine_designs={fold:DeltaNL(g.y_true) for fold,g in base.groupby('fold')}
+        affine_designs={fold:DeltaNL(g.y_true, g.sale_id) for fold,g in base.groupby('fold')}
         for fraction in np.linspace(0,1,11):
             b=1+fraction*(root-1)
             for fold,g in base.groupby('fold'):
@@ -354,7 +357,7 @@ def run_temporal_cv(
 
     def evaluate_final(fit_data, evaluation_data, name):
         evaluation_data = evaluation_data.sort_values(id_col)
-        delta = DeltaNL(evaluation_data[target])
+        delta = DeltaNL(evaluation_data[target], evaluation_data[id_col])
         final_rows, final_preds = [], []
         base = None
         for obj, rho in candidates:
@@ -408,7 +411,9 @@ def paired_sale_bootstrap(predictions, *, replicates=200, seed=2026, tolerances=
     out=[]
     for i in range(replicates):
         draws=pd.DataFrame({'sale_id':rng.choice(ids,len(ids),replace=True),'draw_id':np.arange(len(ids))})
-        p=predictions.merge(draws,on='sale_id').drop(columns='sale_id').rename(columns={'draw_id':'sale_id'})
+        p = predictions.merge(draws, on='sale_id')
+        p['diagnostic_id'] = p['sale_id']
+        p = p.drop(columns='sale_id').rename(columns={'draw_id': 'sale_id'})
         summary=summarize_cv(evaluate_stored_predictions(p, vei_grouping=vei_grouping))
         for obj,g in summary.groupby('objective'):
             if obj=='regression':

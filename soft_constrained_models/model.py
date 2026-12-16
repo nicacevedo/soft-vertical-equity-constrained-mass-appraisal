@@ -85,10 +85,6 @@ def predict_lightgbm(model, new_data, *, log_scale=False):
         pred = np.exp(pred)
     if not np.isfinite(pred).all() or (pred <= 0).any():
         raise ValueError("Predicted prices must be positive and finite")
-    if model.log_sale_price:
-        return pred
-    if log_scale:
-        if (pred <= 0).any():
-            raise ValueError('Nonpositive dollar predictions cannot be logged')
+    if log_scale and not model.log_sale_price:
         return np.log(pred)
     return pred
